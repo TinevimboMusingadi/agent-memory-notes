@@ -1,6 +1,6 @@
 ---
 layout: post
-title: "Lossless Storage, Lossy Search: Turning Agent Context Compaction into a Searchable Index"
+title: "Compaction Index: Lossless Storage, Lossy Search for Agent Memory"
 date: 2026-11-29
 description: "Keep summarising for the live prompt, but persist every evicted agent event losslessly and make it searchable across agents."
 tags: [agents, llm, context-compaction, retrieval, gemma]
@@ -285,7 +285,7 @@ Without a `GEMINI_API_KEY`, embeddings fall back to a deterministic mock and LLM
 
 ```bibtex
 @misc{musingadi2026compactionindex,
-  title  = {Lossless Storage, Lossy Search: Turning Agent Context Compaction into a Searchable Index},
+  title  = {Compaction Index: Lossless Storage, Lossy Search for Agent Memory},
   author = {Musingadi, Tinevimbo},
   year   = {2026},
   month  = {November},
