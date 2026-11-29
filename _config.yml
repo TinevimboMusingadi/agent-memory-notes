@@ -1,0 +1,18 @@
+title: Agent Memory Notes
+description: Research notes on coding agents, context compaction and retrieval.
+author: Tinevimbo Musingadi
+theme: minima
+# For a project site (https://<user>.github.io/<repo>) set baseurl to "/<repo>".
+# For a user site (https://<user>.github.io) leave it empty.
+baseurl: "/agent-memory-notes"
+url: "https://tinevimbomusingadi.github.io"
+markdown: kramdown
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+permalink: /:year/:month/:day/:title.html
+plugins:
+  - jekyll-feed
+  - jekyll-seo-tag
+exclude:
+  - README.md
