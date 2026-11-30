@@ -45,6 +45,10 @@ Summarisation exists because the prompt is expensive. Storage is not. So we spli
 
 The live prompt stays small, as before. The difference is that the summary is no longer the only copy. It becomes an *index entry* that points at the evidence, and the agent can search for the evidence and expand it when it needs the exact bytes.
 
+![Animation: the same session under standard compaction and under the Compaction Index. In both, the context window fills and is compacted into a summary. Under standard compaction, the log line with the key value falls out and is lost; when it is needed later, it is not in the summary. Under the Compaction Index, evicted events move into an append-only, indexed store, and a recall_search pulls the exact record back into context.]({{ site.baseurl }}/assets/figures/compaction.gif)
+
+*Same session, two memories. Both summarise when the window fills. Only one can get the exact value back. (Illustration.)*
+
 ## 3. Architecture
 
 The reference implementation is about a dozen small Python modules. Here is the pipeline, end to end.
@@ -100,6 +104,10 @@ RRF is deliberately unglamorous. It fuses ranks rather than raw scores, so it do
 ### 3.6 Two-stage recall: gist first, bytes on demand
 
 Retrieval returns **gists, not documents**. Stage 1 gives the agent a short ranked list of IDs and one-line gists. Stage 2 (`expand_record(id)`) returns the full raw record, and only for the hit the agent actually wants (`src/retrieval.py`). That two-stage split is where the token savings in §5 come from.
+
+![Animation: a query goes to BM25 and to embeddings, each producing a ranked list; reciprocal rank fusion merges them; stage 1 returns short gists; stage 2 expands only the chosen record and highlights the matching log lines.]({{ site.baseurl }}/assets/figures/retrieval.gif)
+
+*Recall in two stages: rank with BM25 and embeddings, fuse the ranks, read cheap gists, then expand only the record you need. (Illustration.)*
 
 Each hit also carries a **`stale` flag**. Every workspace change bumps the revision number, and any hit recorded under an older revision is printed with *"STALE: workspace changed; reread current source before acting."* An index of the past is only safe if it knows it describes the past.
 
@@ -276,6 +284,10 @@ Every task is a small generated Python repository, worked on by two agents in se
 2. **The handoff.** Logs and CI output are deleted, the way they rotate or expire in real life. Agent 2 starts with *only* what the memory strategy handed over.
 3. **Agent 2** (fixer or implementer) has to change the code.
 4. **Scoring.** Hidden unit tests, which neither agent ever sees, decide pass or fail. Nothing is scored by keyword overlap.
+
+![Animation of one MAB task: agent 1 reads an incident log while distractor requests fill its context and trigger compaction; the log is deleted; the handoff is either a summary (A1, A2) or a summary plus pointers into a lossless store (A3 to A5); agent 2 edits app/surcharge.py, optionally using recall_search; hidden tests decide pass or fail.]({{ site.baseurl }}/assets/figures/benchmark.gif)
+
+*One MAB task, start to finish. The memory strategy is the only bridge between the two agents. (Illustration; no result is implied.)*
 
 There are four task families with 10 seeded instances each:
 
