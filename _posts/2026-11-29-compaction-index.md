@@ -13,6 +13,7 @@ tags: [agents, llm, context-compaction, retrieval, gemma]
 - Coding agents forget by design. When the context window fills, every major harness summarises the history and **throws the original away**. Whatever the summary missed is gone.
 - We tried a different split: **keep the summary for the live prompt, but persist every evicted event losslessly and make it searchable** (BM25 + embeddings + rank fusion), shared across agents.
 - On small synthetic and benchmark-derived tests, the index recalled 100% of planted facts after repeated compactions, where simulated production-style compactors recalled 0–75%. It cut retrieved context by 85–92% on SWE-bench Lite and RepoBench-R samples, and it adds about 15 ms per compaction. The samples are small (n = 8–10, plus synthetic tests), so treat these numbers as early signals, not proof. Limitations are spelled out at the end.
+- **Update, 30 November 2026:** we have built a stricter test: a multi-agent benchmark scored only by hidden unit tests, with five memory strategies compared on the same model. It is running now. The first result is a useful warning: on our first task, every strategy passed, including plain summarisation. See §9.
 
 ---
 
@@ -258,10 +259,68 @@ None of this changes the core contract: **append-only evidence, cheap gists, exp
 - **Simulated baselines.** We reimplemented each harness's *published* compaction strategy. We did not run the products themselves.
 - **Run-to-run variance.** Baseline recall moved by up to 50 points between runs. We report ranges, and the latest run where we show a single number.
 - **The 2x2 benchmark is a proxy** and is excluded from our claims, as described in §6.
-- **No end-to-end attribution.** We have not shown that the index improves the Gemma agent's task success. The best public score came from a variant whose memory behaviour regressed.
+- **No end-to-end attribution yet.** We have not shown that the index improves the Gemma agent's task success. §9 describes the benchmark built to test exactly that. The best public score came from a variant whose memory behaviour regressed.
 - **Mock embeddings** were used in some offline runs, which flatters BM25-vs-vector comparisons in either direction.
 
-## 9. Conclusion
+## 9. Update: a benchmark with real agents and hidden tests
+
+*Added 30 November 2026.*
+
+Everything in §5 measures whether a fact *can be found*. The question that matters is different: **does a lossless memory make agents finish real work more often?** To answer it, we built MAB, a small multi-agent memory benchmark. It was designed to close the gaps listed in §8.
+
+### How a task works
+
+Every task is a small generated Python repository, worked on by two agents in sequence:
+
+1. **Agent 1** (investigator, planner or architect) is given the key facts. Depending on the task, they come from an incident log, from CI output, or from a conversation in which the requirements change several times. Unrelated requests are mixed in to fill its context, so compaction fires.
+2. **The handoff.** Logs and CI output are deleted, the way they rotate or expire in real life. Agent 2 starts with *only* what the memory strategy handed over.
+3. **Agent 2** (fixer or implementer) has to change the code.
+4. **Scoring.** Hidden unit tests, which neither agent ever sees, decide pass or fail. Nothing is scored by keyword overlap.
+
+There are four task families with 10 seeded instances each:
+
+| Family | Where the evidence lives | What agent 2 has to do |
+|---|---|---|
+| Relay bug fix | An incident log, deleted at handoff, with a superseded rate as a decoy | Add the missing region at the correct rate |
+| Spec drift | Four requirement changes spread over the conversation | Implement the *final* spec |
+| API contract | Interface decisions made in conversation, including a later correction | Write a consumer that matches the contract exactly |
+| Trace anchor | CI output, deleted at handoff, with a quarantined flaky failure as a decoy | Fix the right function out of six near-duplicates |
+
+Five memory strategies run on the same tasks, with the same model (Gemma 4 31B), prompts, tools and step budget:
+
+| Arm | Strategy |
+|---|---|
+| A1 | Plain LLM summary |
+| A2 | Claude Code-style 9-section summary with file re-injection |
+| A3 | Compaction Index, BM25 only, with `recall_search` / `recall_expand` tools |
+| A4 | Compaction Index, hybrid (BM25 + embeddings + rank fusion) |
+| A5 | A4 plus proactive recall injected before each request and edit |
+
+Three safeguards keep it honest:
+
+- **Validity gate.** Every task must fail its hidden tests in its original state and pass them with the reference fix. All 40 do.
+- **Leak tests.** Unit tests check that the planted facts never appear in agent 2's own instructions, or in the repository once evidence has been deleted.
+- **Preregistration.** The hypotheses and the statistics (a paired exact McNemar test with bootstrap confidence intervals) were written down before any scored episode. Every later change is listed with a date.
+
+We also record **whether the key fact reached agent 2's context**, separately from whether it passed. That separates "memory surfaced the fact" from "the agent used it correctly."
+
+### What building it caught
+
+Before any result came in, the harness caught three problems that would have biased the comparison:
+
+- **A silent fallback that favoured our own method.** When a summary call failed, for example on a rate limit, the index compactor quietly substituted a stub and carried on. The summary-only strategies treated the same failure as an error, and the episode was rerun. Every strategy now handles API failures the same way.
+- **Thinking ate the output budget.** Gemma 4 thinks by default, and its thinking tokens count against the output limit. With the 600-token limit that summarisers typically use, four of five strategies got back *no visible text at all*. Thinking is now off for every arm. That change is recorded as a deviation, decided before any pilot episode ran.
+- **An answer leaking into a prompt.** In one task family, a correct value appeared in agent 2's own request. A unit test caught it, and the task options were changed.
+
+### First result: a ceiling, not a win
+
+The first full task, a relay bug fix, ran through all five strategies. **All five passed**, with every hidden test green, a compaction and a handoff in each, and no protocol errors. The index strategies never needed to search memory. The investigator had written the answer ("region NG-2, rate 0.195") in its final message, so even a plain summary carried it forward.
+
+That is not evidence against the idea. It is evidence that **a task with two facts to hand over is too easy to tell memory strategies apart.** Summaries fail when the needed detail looks unimportant at the time it is summarised, or when there is too much of it. The remaining families (four-step spec drift, a corrected API contract, six near-duplicate functions) push harder in exactly that direction.
+
+The 200-episode pilot (40 tasks × 5 arms) is running now. It is underpowered by design. Its job is to measure the effect size and see whether the tasks hit a ceiling, so that a full run can be sized properly. Results, including a null result if that's what comes back, will appear in a follow-up post.
+
+## 10. Conclusion
 
 Summarising context is necessary. Discarding the original is a choice, and an avoidable one. A lossless, append-only event store with a cheap BM25 fast path, optional embeddings, rank fusion, two-stage gist-then-expand recall and revision-aware staleness costs a few milliseconds per compaction. In our tests it turned "the summary forgot" from a silent failure into a search query.
 
