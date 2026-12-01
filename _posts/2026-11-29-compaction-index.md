@@ -10,7 +10,7 @@ tags: [agents, llm, context-compaction, retrieval, gemma]
 
 ## TL;DR
 
-- Coding agents forget by design. When the context window fills, every major harness summarises the history and **throws the original away**. Whatever the summary missed is gone.
+- Coding agents forget by design. When the context window fills, every major harness summarises the history and **continues from the summary**. Some keep a raw transcript on disk, but it isn't indexed, and the agent rarely opens it. Whatever the summary missed is effectively gone.
 - We tried a different split: **keep the summary for the live prompt, but persist every evicted event losslessly and make it searchable** (BM25 + embeddings + rank fusion), shared across agents.
 - On small synthetic and benchmark-derived tests, the index recalled 100% of planted facts after repeated compactions, where simulated production-style compactors recalled 0–75%. It cut retrieved context by 85–92% on SWE-bench Lite and RepoBench-R samples, and it adds about 15 ms per compaction. The samples are small (n = 8–10, plus synthetic tests), so treat these numbers as early signals, not proof. Limitations are spelled out at the end.
 - **Update, 30 November 2026:** we have built a stricter test: a multi-agent benchmark scored only by hidden unit tests, with five memory strategies compared on the same model. It is running now. The first result is a useful warning: on our first task, every strategy passed, including plain summarisation. See §9.
@@ -33,7 +33,7 @@ They differ mainly in *when* they fire and *what survives*:
 - Claude Code re-injects recently read files after summarising.
 - Roo Code is the notable exception: it hides old messages instead of deleting them, so rewinding restores them.
 
-All of these share one property. **The summary is the only path back to the past.** If the summary dropped a thread ID, a memory address, a config value, or the reason an approach was abandoned, the agent cannot recover it. Worse, it often doesn't know it lost anything.
+All of these share one property. **The summary is the only practical path back to the past.** Some harnesses, Claude Code among them, keep the full transcript on disk, and after compaction they can even point the model at the file. But it is one raw log, with no ranked search, no gists and no sharing between agents, so in practice it is rarely used. If the summary dropped a thread ID, a memory address, a config value, or the reason an approach was abandoned, the agent cannot recover it. Worse, it often doesn't know it lost anything.
 
 That gets worse with multiple agents. A security sub-agent finds something, compacts, and hands off a summary. The backend agent that needs the detail three hours later has only a paraphrase of a paraphrase.
 
